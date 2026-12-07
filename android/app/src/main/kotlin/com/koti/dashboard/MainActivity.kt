@@ -71,7 +71,7 @@ class MainActivity : FlutterActivity() {
         val scanner = adapter.bluetoothLeScanner ?: return "bluetooth_off"
 
         if (scanCallback == null) {
-            scanCallback = object : ScanCallback() {
+            val callback = object : ScanCallback() {
                 override fun onScanResult(callbackType: Int, result: ScanResult) {
                     val bytes = result.scanRecord?.bytes ?: return
                     val payload = mapOf(
@@ -82,11 +82,16 @@ class MainActivity : FlutterActivity() {
                     runOnUiThread { bleSink?.success(payload) }
                 }
             }
-            scanner.startScan(
-                null,
-                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(),
-                scanCallback
-            )
+            try {
+                scanner.startScan(
+                    null,
+                    ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(),
+                    callback
+                )
+                scanCallback = callback
+            } catch (_: SecurityException) {
+                return "permission_denied"
+            }
         }
         return "ok"
     }
@@ -95,9 +100,10 @@ class MainActivity : FlutterActivity() {
         try {
             val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
             scanCallback?.let { adapter?.bluetoothLeScanner?.stopScan(it) }
-        } catch (_: Exception) {
+        } catch (_: SecurityException) {
+        } finally {
+            scanCallback = null
         }
-        scanCallback = null
     }
 
     // Real Android system volume (STREAM_MUSIC), not the audio player's own

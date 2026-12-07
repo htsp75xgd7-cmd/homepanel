@@ -1,8 +1,6 @@
-# Koti — Home Assistant Dashboard for Android Tablets
+# Homepanel — Home Assistant Dashboard for Android Tablets
 
-*Koti is Finnish for "home".*
-
-Koti is a free, native Android app that turns any wall-mounted tablet into a
+Homepanel is a fork of Koti. It is a free, native Android app that turns any wall-mounted tablet into a
 beautiful smart home dashboard for [Home Assistant](https://www.home-assistant.io/).
 It is built with Flutter — not a browser or WebView — so it stays fast and smooth
 even on older hardware (Android 7.0 and up).
@@ -75,21 +73,19 @@ nothing to configure on the Music Assistant side.
 - **Screensaver** with a clock, weather, and burn-in protection
   (including a DVD-logo bounce mode)
 - **Screen brightness control** from within the app
-- **In-app updates** — when a new version is released, the tablet prompts
-  you to update automatically (no manual sideloading after the first install)
+- **Updates** — sideload a signed Homepanel APK, or configure an independent release feed at build time
 
 ---
 
 ## Install
 
-1. Download the APK from the [**latest release**](../../releases/latest).
+1. Build or obtain a signed Homepanel APK.
 2. On your tablet, enable *Install unknown apps* for your browser or file
    manager, then open the APK to install it.
-3. Launch Koti — it will find Home Assistant on your network and walk you
+3. Launch Homepanel — it will find Home Assistant on your network and walk you
    through sign-in. Your rooms and cards are set up automatically.
 
-After the first install, Koti notifies of updates whenever a new version is
-published here.
+See the [project guide](docs/PROJECT.md) for updates and the [Phase 2 checklist](docs/ROADMAP.md) for current status.
 
 > **Minimum requirement:** Android 7.0 (API 24) or newer.
 
@@ -114,19 +110,9 @@ discovery notification. Approve it and a device appears with:
 
 > **HACS:** Not yet available — manual install only for now.
 
-### Optional: enable remote reboot
+### Device Owner and recovery
 
-Android only allows a full device reboot from an app that has been set as
-**Device Owner**. This must be done once, before adding any Google account to
-the tablet:
-
-```bash
-adb shell dpm set-device-owner com.koti.dashboard/.KotiDeviceAdminReceiver
-```
-
-Without this, the *Reboot Device* button is visible but reports that it is
-unavailable rather than silently failing. *Restart App* works without any
-extra setup.
+Do not provision Device Owner until Homepanel’s local removal and recovery flow has been implemented and reviewed. For the existing launcher exit procedure, see [Kiosk](docs/KIOSK.md).
 
 ---
 
@@ -145,3 +131,26 @@ cp .env.example .env   # required to exist; fill in or leave blank
 flutter pub get
 flutter run
 ```
+
+### ARM32 Android release
+
+Use Flutter 3.50.1 (Dart 3.14.0), JDK 21, Android SDK Platform 36 and NDK
+28.2.13676358. The Android Gradle wrapper uses Gradle 9.5.0 with AGP 9.3.1
+and runs the daemon on JDK 21. In Android Studio, use JDK 21 as the Gradle JDK.
+On macOS, point Flutter at that JDK with
+`flutter config --jdk-dir "$(/usr/libexec/java_home -v 21)"`.
+
+For distribution, use an empty `.env`. Flutter bundles this file as an asset,
+so keep Home Assistant credentials out of it. Configure the existing release
+keystore in the gitignored `android/key.properties` using `keyAlias`,
+`keyPassword`, `storeFile` and `storePassword`. Without it, the local build uses
+the debug signing key. An in-place update must match the installed app's signer.
+
+```bash
+flutter clean
+flutter pub get
+flutter build apk --release --target-platform android-arm
+```
+
+The `armeabi-v7a` APK is written to `build/app/outputs/flutter-apk/app-release.apk`.
+It supports Android API 24 and above and retains R8 and resource shrinking.

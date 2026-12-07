@@ -6,6 +6,8 @@ import 'package:http/testing.dart';
 
 import 'package:koti/api/app_update.dart';
 
+const _testFeed = 'https://updates.example.com/repos/owner/repo/releases/latest';
+
 MockClient _github(Map<String, dynamic> release) => MockClient((request) async {
       expect(request.url.path, '/repos/owner/repo/releases/latest');
       return http.Response(jsonEncode(release), 200);
@@ -37,7 +39,7 @@ void main() {
 
   test('newer release with APK yields update info', () async {
     final checker =
-        AppUpdateChecker(client: _github(_release('v1.1.0')), repo: 'owner/repo');
+        AppUpdateChecker(client: _github(_release('v1.1.0')), feed: _testFeed);
     final info = await checker.check(currentVersion: '1.0.0');
     expect(info, isNotNull);
     expect(info!.version, '1.1.0');
@@ -47,26 +49,35 @@ void main() {
   test('same or older release yields null', () async {
     expect(
         await AppUpdateChecker(
-                client: _github(_release('v1.0.0')), repo: 'owner/repo')
+                client: _github(_release('v1.0.0')), feed: _testFeed)
             .check(currentVersion: '1.0.0'),
         isNull);
     expect(
         await AppUpdateChecker(
-                client: _github(_release('v0.9.0')), repo: 'owner/repo')
+                client: _github(_release('v0.9.0')), feed: _testFeed)
             .check(currentVersion: '1.0.0'),
         isNull);
   });
 
   test('release without an APK asset yields null', () async {
     final checker = AppUpdateChecker(
-        client: _github(_release('v9.9.9', withApk: false)), repo: 'owner/repo');
+        client: _github(_release('v9.9.9', withApk: false)), feed: _testFeed);
     expect(await checker.check(currentVersion: '1.0.0'), isNull);
   });
 
-  test('empty repo (checks disabled) yields null without network', () async {
-    final checker = AppUpdateChecker(
-        client: MockClient((_) async => throw StateError('no requests')),
-        repo: '');
-    expect(await checker.check(currentVersion: '1.0.0'), isNull);
+  test('default and upstream feeds make no network requests', () async {
+    var requests = 0;
+    final client = MockClient((_) async {
+      requests++;
+      return http.Response('{}', 200);
+    });
+    final defaultChecker = AppUpdateChecker(client: client);
+    final upstreamChecker = AppUpdateChecker(
+      client: client,
+      feed: 'https://api.github.com/repos/clutchthrower/koti/releases/latest',
+    );
+    expect(await defaultChecker.check(currentVersion: '1.0.0'), isNull);
+    expect(await upstreamChecker.check(currentVersion: '1.0.0'), isNull);
+    expect(requests, 0);
   });
 }

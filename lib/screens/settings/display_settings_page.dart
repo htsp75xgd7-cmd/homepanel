@@ -6,6 +6,7 @@ import 'package:screen_brightness/screen_brightness.dart';
 import '../../theme/koti_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/koti_switch.dart';
+import 'clockboard_settings_page.dart';
 
 /// Physical-screen settings for an always-mounted tablet: appearance
 /// (color mode, brightness, transparency/animation/motion tuning) and
@@ -22,6 +23,7 @@ class DisplaySettingsPage extends StatefulWidget {
 
 class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   double? _brightness;
+  double? _initialBrightness;
   String? _brightnessError;
 
   @override
@@ -33,7 +35,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   Future<void> _loadBrightness() async {
     try {
       final current = await ScreenBrightness().application;
-      if (mounted) setState(() => _brightness = current);
+      if (mounted) setState(() => _brightness = _initialBrightness = current);
     } catch (e) {
       if (mounted) setState(() => _brightnessError = 'Brightness control unavailable on this device');
     }
@@ -45,6 +47,20 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
       await ScreenBrightness().setApplicationScreenBrightness(value);
     } catch (_) {
       // Some emulators/devices reject programmatic brightness changes.
+    }
+  }
+
+  Future<void> _saveBrightness(ThemeController theme, double value) async {
+    try {
+      await theme.saveDisplayBrightness(value);
+    } catch (_) {
+      if (!mounted) return;
+      await _setBrightness(theme.displayBrightness ?? _initialBrightness ?? value);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not save display brightness.'),
+        ));
+      }
     }
   }
 
@@ -84,6 +100,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                   child: Slider(
                     value: _brightness ?? 0.5,
                     onChanged: _brightness == null ? null : _setBrightness,
+                    onChangeEnd: _brightness == null ? null : (value) => _saveBrightness(theme, value),
                   ),
                 ),
                 const Icon(Icons.brightness_high),
@@ -155,19 +172,33 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Motion'),
-            subtitle: const Text('Keeps moving to prevent screen burn-in'),
+            title: const Text('Screensaver style'),
             trailing: DropdownButton<ScreensaverMotion>(
               value: theme.screensaverMotion,
               items: const [
+                DropdownMenuItem(
+                    value: ScreensaverMotion.clockboard, child: Text('Clockboard')),
                 DropdownMenuItem(
                     value: ScreensaverMotion.hop, child: Text('Hop every minute')),
                 DropdownMenuItem(
                     value: ScreensaverMotion.bounce, child: Text('DVD bounce')),
               ],
               onChanged: (v) =>
-                  theme.setScreensaverMotion(v ?? ScreensaverMotion.hop),
+                  theme.setScreensaverMotion(v ?? ScreensaverMotion.clockboard),
             ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Clockboard settings'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => const ClockboardSettingsPage(),
+            )),
+          ),
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Camera motion detection'),
+            subtitle: Text('Camera-based wake-up is not yet available.'),
           ),
           const Divider(height: 32),
           KotiSwitchListTile(

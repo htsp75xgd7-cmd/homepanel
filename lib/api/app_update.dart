@@ -6,16 +6,23 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// GitHub repository ("owner/name") whose Releases feed drives the in-app
-/// update flow. Leave empty to disable update checks entirely (e.g. while
-/// developing, or for forks that sideload builds themselves).
-///
-/// To publish an update: tag a GitHub release like `v1.1.0` and attach the
-/// built APK as a release asset. Tablets compare it against their own
-/// version on launch and show a blocking update screen when it's newer.
-// Renamed from 'clutchthrower/hemma-native' — GitHub redirects the old
-// path, so tablets running pre-rename builds still find updates.
-const String kUpdateRepo = 'clutchthrower/koti';
+const _releaseFeed = String.fromEnvironment('HOMEPANEL_UPDATE_FEED');
+
+final Uri? configuredUpdateFeed = _parseUpdateFeed(_releaseFeed);
+
+Uri? _parseUpdateFeed(String value) {
+  final uri = Uri.tryParse(value);
+  if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
+    return null;
+  }
+  final path = uri.path.toLowerCase();
+  if (path.contains('/clutchthrower/koti/') ||
+      path.contains('/clutchthrower/hemma-native/')) {
+    return null;
+  }
+  return uri;
+}
 
 class AppUpdateInfo {
   final String version;
@@ -50,22 +57,25 @@ int compareVersions(String a, String b) {
 }
 
 class AppUpdateChecker {
-  final http.Client client;
-  final String repo;
+  final http.Client? _client;
+  final Uri? _feed;
 
-  AppUpdateChecker({http.Client? client, this.repo = kUpdateRepo})
-      : client = client ?? http.Client();
+  AppUpdateChecker({http.Client? client, String feed = _releaseFeed})
+      : _client = client,
+        _feed = _parseUpdateFeed(feed);
 
   /// Returns update info when the repo's latest release is newer than the
   /// running app and ships an APK asset; null otherwise (including any
   /// network error — a wall tablet must never block on a failed check).
   Future<AppUpdateInfo?> check({String? currentVersion}) async {
-    if (repo.isEmpty) return null;
+    final feed = _feed;
+    if (feed == null) return null;
+    final client = _client ?? http.Client();
     try {
       final current =
           currentVersion ?? (await PackageInfo.fromPlatform()).version;
       final resp = await client.get(
-        Uri.parse('https://api.github.com/repos/$repo/releases/latest'),
+        feed,
         headers: const {'Accept': 'application/vnd.github+json'},
       ).timeout(const Duration(seconds: 15));
       if (resp.statusCode != 200) return null;
@@ -87,6 +97,8 @@ class AppUpdateChecker {
       );
     } catch (_) {
       return null;
+    } finally {
+      if (_client == null) client.close();
     }
   }
 }

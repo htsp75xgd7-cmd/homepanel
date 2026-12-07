@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../api/ha_auth_flow.dart';
 import '../../api/ha_registry.dart';
+import '../../app_identity.dart';
 import '../../store/settings_store.dart';
 
 /// Step 2 of onboarding: turn the chosen HA URL into a stored access token,
@@ -184,7 +185,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Koti'),
+        title: Text(AppIdentity.name),
         content: Text(message),
         actions: [
           FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('OK')),

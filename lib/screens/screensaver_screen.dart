@@ -9,6 +9,7 @@ import '../store/settings_store.dart';
 import '../theme/koti_theme.dart';
 import '../widgets/clock_widget.dart';
 import '../widgets/weather_widget.dart';
+import 'clockboard_screen.dart';
 
 /// Full-screen dark idle state shown after the screensaver timeout —
 /// dismissed by any tap. Shows a clock and/or weather (Display settings),
@@ -22,6 +23,14 @@ class ScreensaverScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeController>();
+    if (theme.screensaverMotion == ScreensaverMotion.clockboard) {
+      return ClockboardScreen(
+        options: theme.clockboard,
+        onDismiss: onDismiss,
+        showClock: theme.screensaverShowClock,
+        showWeather: theme.screensaverShowWeather,
+      );
+    }
     final settings = Provider.of<SettingsStore>(context, listen: false);
 
     final content = RepaintBoundary(

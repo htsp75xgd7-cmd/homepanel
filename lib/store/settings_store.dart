@@ -255,7 +255,9 @@ class SettingsStore extends ChangeNotifier {
 
   Future<void> resetToDefaults() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+    for (final key in prefs.getKeys()) {
+      if (key != _kDeviceId) await prefs.remove(key);
+    }
     await _secureStorage.delete(key: _tokenKey);
     localUrl = '';
     remoteUrl = '';

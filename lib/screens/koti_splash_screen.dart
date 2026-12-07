@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../app_identity.dart';
 import 'package:lottie/lottie.dart';
 
 /// Animated splash: a single-line house-drawing animation (a Trim Path
@@ -217,13 +219,13 @@ class _KotiSplashScreenState extends State<KotiSplashScreen>
                         opacity: _titleVisible ? 1 : 0,
                         duration: const Duration(milliseconds: 350),
                         curve: Curves.easeOut,
-                        child: const Text(
-                          'K O T I',
-                          style: TextStyle(
+                        child: Text(
+                          AppIdentity.name.toUpperCase(),
+                          style: const TextStyle(
                             fontFamily: 'Hanken Grotesk',
                             fontWeight: FontWeight.w700,
                             fontSize: 22,
-                            letterSpacing: 8,
+                            letterSpacing: 4,
                             color: Colors.white,
                           ),
                         ),

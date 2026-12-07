@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/app_update.dart';
+import '../../app_identity.dart';
 import '../../popups/update_popup.dart';
 import '../../store/local_stats_store.dart';
 import '../../store/settings_store.dart';
@@ -28,7 +28,9 @@ class _AppInfoSettingsPageState extends State<AppInfoSettingsPage> {
       if (mounted) setState(() => _version = info.version);
     });
     final settings = Provider.of<SettingsStore>(context, listen: false);
-    if (settings.updateChecksEnabled) _checkForUpdate(silent: true);
+    if (configuredUpdateFeed != null && settings.updateChecksEnabled) {
+      _checkForUpdate(silent: true);
+    }
   }
 
   Future<void> _checkForUpdate({bool silent = false}) async {
@@ -65,7 +67,13 @@ class _AppInfoSettingsPageState extends State<AppInfoSettingsPage> {
             title: const Text('Version'),
             trailing: Text(_version ?? '…'),
           ),
-          if (_availableUpdate != null)
+          if (configuredUpdateFeed == null)
+            const ListTile(
+              leading: Icon(Icons.system_update_alt),
+              title: Text('Updates'),
+              subtitle: Text('Install a signed Homepanel APK to update.'),
+            )
+          else if (_availableUpdate != null)
             ListTile(
               leading: const Icon(Icons.system_update_alt, color: Colors.amber),
               title: const Text('Update Available'),
@@ -85,20 +93,12 @@ class _AppInfoSettingsPageState extends State<AppInfoSettingsPage> {
               onTap: _checkingUpdate ? null : () => _checkForUpdate(),
             ),
           ListTile(
-            leading: const Icon(Icons.code),
-            title: const Text('GitHub'),
-            subtitle: const Text('github.com/clutchthrower/koti'),
-            trailing: const Icon(Icons.open_in_new, size: 18),
-            onTap: () => launchUrl(Uri.parse('https://github.com/clutchthrower/koti'),
-                mode: LaunchMode.externalApplication),
-          ),
-          ListTile(
             leading: const Icon(Icons.description_outlined),
             title: const Text('License'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showLicensePage(
               context: context,
-              applicationName: 'Koti',
+              applicationName: AppIdentity.name,
               applicationVersion: _version,
             ),
           ),

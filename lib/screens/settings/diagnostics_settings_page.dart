@@ -70,10 +70,21 @@ class _DiagnosticsSettingsPageState extends State<DiagnosticsSettingsPage> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () {
-              settings.resetToDefaults();
-              context.read<ThemeController>().resetToDefaults();
-              Navigator.pop(context);
+            onPressed: () async {
+              final theme = context.read<ThemeController>();
+              final navigator = Navigator.of(context);
+              final messenger = ScaffoldMessenger.of(context);
+              navigator.pop();
+              try {
+                await theme.resetToDefaults();
+                await settings.resetToDefaults();
+              } catch (_) {
+                if (messenger.mounted) {
+                  messenger.showSnackBar(const SnackBar(
+                    content: Text('Could not reset all settings.'),
+                  ));
+                }
+              }
             },
             child: const Text('Reset Everything'),
           ),

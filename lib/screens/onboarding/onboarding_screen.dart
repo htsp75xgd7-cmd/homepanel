@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import '../../api/ha_discovery.dart';
+import '../../app_identity.dart';
 import '../../theme/koti_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/koti_icon.dart';
@@ -114,9 +115,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   const Spacer(flex: 2),
-                  const Text(
-                    'Koti',
-                    style: TextStyle(
+                  Text(
+                    AppIdentity.name,
+                    style: const TextStyle(
                       fontFamily: 'Hanken Grotesk',
                       fontWeight: FontWeight.w700,
                       fontSize: 56,

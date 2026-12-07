@@ -13,6 +13,7 @@ import 'api/ha_registry.dart';
 import 'api/ha_rest_client.dart';
 import 'api/ha_websocket_client.dart';
 import 'api/koti_ha_server.dart';
+import 'app_identity.dart';
 import 'screens/koti_splash_screen.dart';
 import 'sendspin/sendspin_server.dart';
 import 'screens/update_screen.dart';
@@ -28,6 +29,8 @@ import 'screens/settings/settings_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final packageInfo = await PackageInfo.fromPlatform();
+  AppIdentity.load(packageInfo);
   // Wall-dashboard look: hide Android's status/navigation bars (swipe from
   // an edge temporarily brings them back).
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -44,12 +47,14 @@ Future<void> main() async {
   final settings = SettingsStore();
   await settings.load();
 
-  runApp(KotiApp(settings: settings));
+  runApp(KotiApp(settings: settings, version: packageInfo.version));
 }
 
 class KotiApp extends StatefulWidget {
   final SettingsStore settings;
-  const KotiApp({super.key, required this.settings});
+  final String version;
+
+  const KotiApp({super.key, required this.settings, this.version = ''});
 
   @override
   State<KotiApp> createState() => _KotiAppState();
@@ -66,7 +71,6 @@ class _KotiAppState extends State<KotiApp> with WidgetsBindingObserver {
   String? _connectedToken;
 
   AppUpdateInfo? _pendingUpdate;
-  String _currentVersion = '';
   Timer? _updateTimer;
 
   late final BleProxy _bleProxy;
@@ -142,7 +146,7 @@ class _KotiAppState extends State<KotiApp> with WidgetsBindingObserver {
       final newServer = KotiHaServer(
         id: widget.settings.deviceId,
         name: deviceName,
-        currentVersion: () => _currentVersion,
+        currentVersion: () => widget.version,
         latestVersion: () => _pendingUpdate?.version,
         sendspinController: () => _sendspinServer?.player,
         onSetBleWebhook: (id) {
@@ -194,15 +198,17 @@ class _KotiAppState extends State<KotiApp> with WidgetsBindingObserver {
   }
 
   Future<void> _init() async {
-    await _themeController.load();
+    await _themeController.load(deviceId: widget.settings.deviceId);
     unawaited(_localStats.load());
     await _connect();
     setState(() => _ready = true);
     // Update check: on launch, then every 6 hours. Never blocks startup —
     // the screen only appears once a newer release is actually confirmed.
-    unawaited(_checkForUpdate());
-    _updateTimer = Timer.periodic(
-        const Duration(hours: 6), (_) => unawaited(_checkForUpdate()));
+    if (configuredUpdateFeed != null) {
+      unawaited(_checkForUpdate());
+      _updateTimer = Timer.periodic(
+          const Duration(hours: 6), (_) => unawaited(_checkForUpdate()));
+    }
     unawaited(_syncBleProxy());
     unawaited(_syncKotiServerName());
     unawaited(_syncSendspin());
@@ -211,12 +217,10 @@ class _KotiAppState extends State<KotiApp> with WidgetsBindingObserver {
   Future<void> _checkForUpdate() async {
     if (!widget.settings.updateChecksEnabled) return;
     try {
-      final packageInfo = await PackageInfo.fromPlatform();
-      _currentVersion = packageInfo.version;
-      final info = await AppUpdateChecker().check(currentVersion: _currentVersion);
+      final info = await AppUpdateChecker().check(currentVersion: widget.version);
       if (info != null && mounted) setState(() => _pendingUpdate = info);
     } catch (_) {
-      // Offline or GitHub unreachable — try again next cycle.
+      // The release feed is optional and may be unreachable offline.
     }
   }
 
@@ -315,7 +319,7 @@ class _KotiAppState extends State<KotiApp> with WidgetsBindingObserver {
           return KotiTheme(
             tokens: tokens,
             child: MaterialApp(
-              title: 'Koti',
+              title: AppIdentity.name,
               debugShowCheckedModeBanner: false,
               theme: ThemeData(
                 fontFamily: 'Hanken Grotesk',
@@ -332,7 +336,7 @@ class _KotiAppState extends State<KotiApp> with WidgetsBindingObserver {
               home: _pendingUpdate != null
                   ? UpdateScreen(
                       info: _pendingUpdate!,
-                      currentVersion: _currentVersion,
+                      currentVersion: widget.version,
                       onSkip: () => setState(() => _pendingUpdate = null),
                     )
                   : _stateStore == null
@@ -397,7 +401,7 @@ class _EmptyRoomsPromptState extends State<_EmptyRoomsPrompt> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Koti')),
+      appBar: AppBar(title: Text(AppIdentity.name)),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),

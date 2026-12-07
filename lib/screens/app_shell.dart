@@ -46,25 +46,34 @@ class _AppShellState extends State<AppShell> {
   /// the music icon, or a swipe) returns there.
   bool _showSettings = false;
   Timer? _idleTimer;
+  late final ThemeController _theme;
+  int? _idleMinutes;
   bool _showScreensaver = false;
 
   @override
   void initState() {
     super.initState();
+    _theme = context.read<ThemeController>();
+    _theme.addListener(_onThemeChanged);
     _resetIdleTimer();
   }
 
   @override
   void dispose() {
     _idleTimer?.cancel();
+    _theme.removeListener(_onThemeChanged);
     _editMode.dispose();
     super.dispose();
   }
 
+  void _onThemeChanged() {
+    if (_idleMinutes != _theme.screensaverTimeoutMinutes) _resetIdleTimer();
+  }
+
   void _resetIdleTimer() {
     _idleTimer?.cancel();
-    final minutes =
-        Provider.of<ThemeController>(context, listen: false).screensaverTimeoutMinutes;
+    final minutes = _theme.screensaverTimeoutMinutes;
+    _idleMinutes = minutes;
     if (_showScreensaver) setState(() => _showScreensaver = false);
     if (minutes <= 0) return;
     _idleTimer = Timer(Duration(minutes: minutes), () {
@@ -235,7 +244,7 @@ class _AppShellState extends State<AppShell> {
               if (_showScreensaver && theme.screensaverTimeoutMinutes > 0)
                 Positioned.fill(
                   child: ScreensaverScreen(
-                      onDismiss: () => setState(() => _showScreensaver = false)),
+                      onDismiss: _resetIdleTimer),
                 ),
             ],
           ),

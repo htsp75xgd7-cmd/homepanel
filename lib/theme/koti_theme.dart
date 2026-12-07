@@ -1,83 +1,113 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:screen_brightness/screen_brightness.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/clockboard_options.dart';
+import '../models/panel_configuration.dart';
+import '../store/configuration_store.dart';
 import 'tokens.dart';
 
-/// How the screensaver content moves to protect the panel from burn-in.
-enum ScreensaverMotion {
-  /// Glides to a new random spot once a minute.
-  hop,
+export '../models/panel_configuration.dart' show ScreensaverMotion;
 
-  /// Drifts continuously, bouncing off the screen edges (the DVD logo).
-  bounce,
-}
-
-/// Owns theme preferences (variant, color mode, accent, blur/transparency
-/// sliders) and derives the active [KotiTokens]. Persisted to
-/// SharedPreferences so choices survive app restarts.
 class ThemeController extends ChangeNotifier {
-  ColorModePref colorMode = ColorModePref.system;
+  ThemeController({ConfigurationStore? configuration})
+      : configuration = configuration ?? ConfigurationStore() {
+    this.configuration.addListener(_onConfigurationChanged);
+  }
+
+  final ConfigurationStore configuration;
   final Color accentColor = KotiTokens.defaultAccent;
-  double cardTransparency = 1.0;
-  double animationSpeed = 1.0;
-  bool entranceAnimationsEnabled = true;
-  bool smartRowSortingEnabled = true;
-  bool parallaxEnabled = true;
 
-  /// Minutes of no touch before the screensaver shows; 0 disables it.
-  int screensaverTimeoutMinutes = 0;
+  DeviceConfiguration get _device => configuration.current.device;
+  ThemeConfiguration get _theme => configuration.current.theme;
 
-  /// Hide Android's status/navigation bars (wall-dashboard look).
-  bool fullscreenEnabled = true;
+  ColorModePref get colorMode => _theme.colorMode;
+  double get cardTransparency => _theme.cardTransparency;
+  double get animationSpeed => _theme.animationSpeed;
+  bool get entranceAnimationsEnabled => _theme.entranceAnimations;
+  bool get smartRowSortingEnabled => configuration.current.dashboard.smartRowSorting;
+  bool get parallaxEnabled => _theme.parallax;
+  int get screensaverTimeoutMinutes => _device.timeoutMinutes;
+  bool get fullscreenEnabled => _device.fullscreen;
+  bool get keepScreenOnEnabled => _device.keepScreenOn;
+  bool get screensaverShowClock => _device.showClock;
+  bool get screensaverShowWeather => _device.showWeather;
+  ScreensaverMotion get screensaverMotion => _device.screensaver;
+  ClockboardOptions get clockboard => _device.clockboard;
+  double? get displayBrightness => _device.brightness;
 
-  /// Hold Android's FLAG_KEEP_SCREEN_ON so the display never sleeps —
-  /// needed on devices whose system screen timeout maxes out at 15
-  /// minutes. The screensaver (not the OS) protects the panel instead.
-  bool keepScreenOnEnabled = true;
+  bool? _appliedFullscreen;
+  bool? _appliedKeepAwake;
+  double? _appliedBrightness;
 
-  /// What the screensaver shows and how it moves (motion is always on —
-  /// a static image would burn into an always-on panel).
-  bool screensaverShowClock = true;
-  bool screensaverShowWeather = true;
-  ScreensaverMotion screensaverMotion = ScreensaverMotion.hop;
-
-  static const _kColorMode = 'koti_theme_color_mode';
-  static const _kTransparency = 'koti_theme_transparency';
-  static const _kAnimSpeed = 'koti_theme_anim_speed';
-  static const _kEntranceAnim = 'koti_theme_entrance_anim';
-  static const _kSmartRow = 'koti_theme_smart_row';
-  static const _kParallax = 'koti_theme_parallax';
-  static const _kScreensaver = 'koti_theme_screensaver_minutes';
-  static const _kFullscreen = 'koti_theme_fullscreen';
-  static const _kKeepScreenOn = 'koti_theme_keep_screen_on';
-  static const _kSaverClock = 'koti_theme_saver_clock';
-  static const _kSaverWeather = 'koti_theme_saver_weather';
-  static const _kSaverMotion = 'koti_theme_saver_motion';
-
-  Future<void> load() async {
+  Future<void> load({required String deviceId}) async {
     final prefs = await SharedPreferences.getInstance();
-    colorMode = ColorModePref.values.firstWhere(
-      (v) => v.name == prefs.getString(_kColorMode),
+    final colorMode = ColorModePref.values.firstWhere(
+      (mode) => mode.name == prefs.getString('koti_theme_color_mode'),
       orElse: () => ColorModePref.system,
     );
-    cardTransparency = prefs.getDouble(_kTransparency) ?? 1.0;
-    animationSpeed = prefs.getDouble(_kAnimSpeed) ?? 1.0;
-    entranceAnimationsEnabled = prefs.getBool(_kEntranceAnim) ?? true;
-    smartRowSortingEnabled = prefs.getBool(_kSmartRow) ?? true;
-    parallaxEnabled = prefs.getBool(_kParallax) ?? true;
-    screensaverTimeoutMinutes = prefs.getInt(_kScreensaver) ?? 0;
-    fullscreenEnabled = prefs.getBool(_kFullscreen) ?? true;
-    keepScreenOnEnabled = prefs.getBool(_kKeepScreenOn) ?? true;
-    _applyKeepScreenOn();
-    screensaverShowClock = prefs.getBool(_kSaverClock) ?? true;
-    screensaverShowWeather = prefs.getBool(_kSaverWeather) ?? true;
-    screensaverMotion = ScreensaverMotion.values.firstWhere(
-      (m) => m.name == prefs.getString(_kSaverMotion),
-      orElse: () => ScreensaverMotion.hop,
+    final screensaver = ScreensaverMotion.values.firstWhere(
+      (mode) => mode.name == prefs.getString('koti_theme_saver_motion'),
+      orElse: () => ScreensaverMotion.clockboard,
     );
-    _applyFullscreen();
+    final legacyClockboard = ClockboardOptions.decode(prefs.getString('homepanel_clockboard_v1'));
+    ClockboardOptions options;
+    try {
+      options = readClockboard(legacyClockboard.toJson());
+    } catch (_) {
+      options = const ClockboardOptions();
+    }
+    await configuration.load(PanelConfiguration(
+      deviceId: deviceId,
+      theme: ThemeConfiguration(
+        colorMode: colorMode,
+        cardTransparency: (prefs.getDouble('koti_theme_transparency') ?? 1).clamp(0, 1),
+        animationSpeed: (prefs.getDouble('koti_theme_anim_speed') ?? 1).clamp(0, 3),
+        entranceAnimations: prefs.getBool('koti_theme_entrance_anim') ?? true,
+        parallax: prefs.getBool('koti_theme_parallax') ?? true,
+      ),
+      dashboard: DashboardConfiguration(
+        smartRowSorting: prefs.getBool('koti_theme_smart_row') ?? true,
+      ),
+      device: DeviceConfiguration(
+        timeoutMinutes: (prefs.getInt('koti_theme_screensaver_minutes') ?? 0).clamp(0, 1440),
+        screensaver: screensaver,
+        showClock: prefs.getBool('koti_theme_saver_clock') ?? true,
+        showWeather: prefs.getBool('koti_theme_saver_weather') ?? true,
+        fullscreen: prefs.getBool('koti_theme_fullscreen') ?? true,
+        keepScreenOn: prefs.getBool('koti_theme_keep_screen_on') ?? true,
+        clockboard: options,
+      ),
+    ));
+  }
+
+  void _onConfigurationChanged() {
+    if (_appliedKeepAwake != keepScreenOnEnabled) {
+      _appliedKeepAwake = keepScreenOnEnabled;
+      _applyKeepScreenOn();
+    }
+    if (_appliedFullscreen != fullscreenEnabled) {
+      _appliedFullscreen = fullscreenEnabled;
+      _applyFullscreen();
+    }
+    if (_appliedBrightness != displayBrightness) {
+      _appliedBrightness = displayBrightness;
+      unawaited(_applyBrightness(displayBrightness));
+    }
     notifyListeners();
+  }
+
+  Future<void> _applyBrightness(double? value) async {
+    try {
+      if (value == null) {
+        await ScreenBrightness().resetApplicationScreenBrightness();
+      } else {
+        await ScreenBrightness().setApplicationScreenBrightness(value);
+      }
+    } catch (_) {}
   }
 
   void _applyFullscreen() {
@@ -111,118 +141,72 @@ class ThemeController extends ChangeNotifier {
         .catchError((_) => null);
   }
 
-  /// Resets in-memory state to the same defaults [load] would read on a
-  /// fresh install — doesn't touch SharedPreferences itself, since
-  /// `SettingsStore.resetToDefaults()` already clears the whole prefs
-  /// store (this controller shares it) before calling this. Without this,
-  /// the *running* session kept showing stale theme values after a Factory
-  /// Reset until the next cold launch, even though storage was wiped.
-  void resetToDefaults() {
-    colorMode = ColorModePref.system;
-    cardTransparency = 1.0;
-    animationSpeed = 1.0;
-    entranceAnimationsEnabled = true;
-    smartRowSortingEnabled = true;
-    parallaxEnabled = true;
-    screensaverTimeoutMinutes = 0;
-    fullscreenEnabled = true;
-    keepScreenOnEnabled = true;
-    screensaverShowClock = true;
-    screensaverShowWeather = true;
-    screensaverMotion = ScreensaverMotion.hop;
-    _applyKeepScreenOn();
-    _applyFullscreen();
-    notifyListeners();
+  Future<void> _changeDevice(DeviceConfiguration Function(DeviceConfiguration) update) =>
+      configuration.updateLocal((snapshot) => snapshot.copyWith(device: update(snapshot.device)));
+
+  Future<void> _changeTheme(ThemeConfiguration Function(ThemeConfiguration) update) =>
+      configuration.updateLocal((snapshot) => snapshot.copyWith(theme: update(snapshot.theme)));
+
+  void _persist(Future<void> change) {
+    unawaited(change.catchError((Object error, StackTrace stack) {
+      FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack));
+    }));
   }
 
-  void setKeepScreenOnEnabled(bool v) {
-    keepScreenOnEnabled = v;
-    _applyKeepScreenOn();
-    notifyListeners();
-    _save();
-  }
+  Future<void> resetToDefaults() => configuration.resetToDefaults();
 
-  Future<void> _save() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kColorMode, colorMode.name);
-    await prefs.setDouble(_kTransparency, cardTransparency);
-    await prefs.setDouble(_kAnimSpeed, animationSpeed);
-    await prefs.setBool(_kEntranceAnim, entranceAnimationsEnabled);
-    await prefs.setBool(_kSmartRow, smartRowSortingEnabled);
-    await prefs.setBool(_kParallax, parallaxEnabled);
-    await prefs.setInt(_kScreensaver, screensaverTimeoutMinutes);
-    await prefs.setBool(_kFullscreen, fullscreenEnabled);
-    await prefs.setBool(_kKeepScreenOn, keepScreenOnEnabled);
-    await prefs.setBool(_kSaverClock, screensaverShowClock);
-    await prefs.setBool(_kSaverWeather, screensaverShowWeather);
-    await prefs.setString(_kSaverMotion, screensaverMotion.name);
-  }
+  void setKeepScreenOnEnabled(bool value) =>
+      _persist(_changeDevice((device) => device.copyWith(keepScreenOn: value)));
 
-  void setColorMode(ColorModePref v) {
-    colorMode = v;
-    notifyListeners();
-    _save();
-  }
+  void setColorMode(ColorModePref value) =>
+      _persist(_changeTheme((theme) => theme.copyWith(colorMode: value)));
 
-  void setCardTransparency(double v) {
-    cardTransparency = v;
-    notifyListeners();
-    _save();
-  }
+  void setCardTransparency(double value) =>
+      _persist(_changeTheme((theme) => theme.copyWith(cardTransparency: value)));
 
-  void setAnimationSpeed(double v) {
-    animationSpeed = v;
-    notifyListeners();
-    _save();
-  }
+  void setAnimationSpeed(double value) =>
+      _persist(_changeTheme((theme) => theme.copyWith(animationSpeed: value)));
 
-  void setEntranceAnimationsEnabled(bool v) {
-    entranceAnimationsEnabled = v;
-    notifyListeners();
-    _save();
-  }
+  void setEntranceAnimationsEnabled(bool value) =>
+      _persist(_changeTheme((theme) => theme.copyWith(entranceAnimations: value)));
 
-  void setSmartRowSortingEnabled(bool v) {
-    smartRowSortingEnabled = v;
-    notifyListeners();
-    _save();
-  }
+  void setSmartRowSortingEnabled(bool value) =>
+      _persist(configuration.updateLocal((snapshot) =>
+          snapshot.copyWith(dashboard: DashboardConfiguration(smartRowSorting: value))));
 
-  void setParallaxEnabled(bool v) {
-    parallaxEnabled = v;
-    notifyListeners();
-    _save();
-  }
+  void setParallaxEnabled(bool value) =>
+      _persist(_changeTheme((theme) => theme.copyWith(parallax: value)));
 
-  void setScreensaverTimeoutMinutes(int v) {
-    screensaverTimeoutMinutes = v;
-    notifyListeners();
-    _save();
-  }
+  void setScreensaverTimeoutMinutes(int value) =>
+      _persist(_changeDevice((device) => device.copyWith(timeoutMinutes: value)));
 
-  void setFullscreenEnabled(bool v) {
-    fullscreenEnabled = v;
-    _applyFullscreen();
-    notifyListeners();
-    _save();
-  }
+  void setFullscreenEnabled(bool value) =>
+      _persist(_changeDevice((device) => device.copyWith(fullscreen: value)));
 
-  void setScreensaverShowClock(bool v) {
-    screensaverShowClock = v;
-    notifyListeners();
-    _save();
-  }
+  void setScreensaverShowClock(bool value) =>
+      _persist(_changeDevice((device) => device.copyWith(showClock: value)));
 
-  void setScreensaverShowWeather(bool v) {
-    screensaverShowWeather = v;
-    notifyListeners();
-    _save();
-  }
+  void setScreensaverShowWeather(bool value) =>
+      _persist(_changeDevice((device) => device.copyWith(showWeather: value)));
 
-  void setScreensaverMotion(ScreensaverMotion v) {
-    screensaverMotion = v;
-    notifyListeners();
-    _save();
+  Future<void> setClockboard(ClockboardOptions options, {required int timeoutMinutes}) =>
+      _changeDevice((device) => device.copyWith(
+            clockboard: options,
+            timeoutMinutes: timeoutMinutes,
+            screensaver: ScreensaverMotion.clockboard,
+          ));
+
+  void setScreensaverMotion(ScreensaverMotion value) =>
+      _persist(_changeDevice((device) => device.copyWith(screensaver: value)));
+
+  Future<void> saveDisplayBrightness(double value) =>
+      _changeDevice((device) => device.copyWith(brightness: value));
+
+  @override
+  void dispose() {
+    configuration.removeListener(_onConfigurationChanged);
+    configuration.dispose();
+    super.dispose();
   }
 
   KotiTokens tokensFor(BuildContext context) {
